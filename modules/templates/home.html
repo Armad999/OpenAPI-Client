@@ -1,0 +1,122 @@
+{% extends 'base.html' %}
+{% block title %}Panel — Chats y Proyectos{% endblock %}
+
+{% block content %}
+<h1 class="text-2xl font-bold mb-4">Panel</h1>
+
+<div class="grid grid-cols-12 gap-4">
+  <aside class="col-span-4">
+    <div class="bg-white rounded-xl shadow p-4">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="font-semibold">Chats</h2>
+        <button id="newThreadGlobal" class="text-sm px-3 py-1 rounded bg-slate-900 text-white">Nuevo chat</button>
+      </div>
+
+      <ul id="recentThreads" class="space-y-2">
+        {% for t in recent_threads %}
+          <li class="flex items-center justify-between">
+            <a class="truncate" href="{% url 'thread_detail' t.id %}">
+              {% if t.project %}<span class="text-slate-500 text-xs">{{ t.project.name }} · </span>{% endif %}
+              {{ t.title }}
+            </a>
+            <button class="text-xs ml-2 px-2 py-1 rounded bg-red-500 text-white delete-thread"
+                    data-thread-id="{{ t.id }}">X</button>
+          </li>
+        {% empty %}
+          <li class="text-slate-400 text-sm">No hay chats aún.</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </aside>
+
+  <main class="col-span-8">
+    <div class="bg-white rounded-xl shadow p-4">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="font-semibold">Proyectos</h2>
+        <div class="flex gap-2">
+          <input id="pname" class="border rounded px-3 py-1" placeholder="Nombre del proyecto" />
+          <button id="createProject" class="px-3 py-1 rounded bg-slate-900 text-white">Crear proyecto</button>
+        </div>
+      </div>
+      <ul class="grid md:grid-cols-2 gap-3">
+        {% for p in projects %}
+          <li class="bg-slate-50 rounded-xl p-3 flex items-center justify-between">
+            <div>
+              <div class="font-medium">{{ p.name }}</div>
+              <div class="text-xs text-slate-500">{{ p.description|default:"" }}</div>
+            </div>
+            <div class="flex gap-2">
+              <a href="{% url 'project_detail' p.id %}" class="px-3 py-1 rounded bg-slate-800 text-white text-sm">Abrir</a>
+              <button class="px-3 py-1 rounded bg-red-600 text-white text-sm delete-project"
+                      data-project-id="{{ p.id }}">Borrar</button>
+            </div>
+          </li>
+        {% empty %}
+          <li class="text-slate-400">Aún no hay proyectos.</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </main>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const newThreadGlobal = document.getElementById('newThreadGlobal');
+  if (newThreadGlobal) {
+    newThreadGlobal.onclick = async () => {
+      const title = prompt('Título del chat');
+      if (title === null) return;
+      const r = await fetch('/api/thread/create', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ title: (title.trim() || 'Nuevo chat') })
+      });
+      if (!r.ok) { alert('Error creando chat'); return; }
+      const j = await r.json();
+      if (j.ok) location.href = `/thread/${j.thread_id}/`;
+    };
+  }
+
+  const createProjectBtn = document.getElementById('createProject');
+  if (createProjectBtn) {
+    createProjectBtn.onclick = async () => {
+      const name = (document.getElementById('pname').value || '').trim() || 'Proyecto';
+      const r = await fetch('/api/project/create', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ name })
+      });
+      const j = await r.json();
+      if (j.ok) location.href = `/project/${j.project_id}/`;
+    };
+  }
+
+  document.querySelectorAll('.delete-project').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const pid = parseInt(btn.dataset.projectId);
+      if (!confirm('¿Borrar este proyecto y todos sus chats y mensajes?')) return;
+      const r = await fetch('/api/project/delete', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ project_id: pid })
+      });
+      const j = await r.json();
+      if (j.ok) location.reload();
+    });
+  });
+
+  document.querySelectorAll('.delete-thread').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const tid = parseInt(btn.dataset.threadId);
+      if (!confirm('¿Borrar este chat y sus mensajes?')) return;
+      const r = await fetch('/api/thread/delete', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ thread_id: tid })
+      });
+      const j = await r.json();
+      if (j.ok) location.reload();
+    });
+  });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,60 @@
+<div class="flex justify-between items-center mb-2">
+  <h2 class="font-semibold">Hilos del proyecto</h2>
+  <div class="flex gap-2">
+    <button id="newThreadInProject" class="text-sm px-2 py-1 rounded bg-slate-800 text-white">Nuevo chat</button>
+    <button id="deleteProject" class="text-sm px-2 py-1 rounded bg-red-600 text-white">Borrar proyecto</button>
+  </div>
+</div>
+
+<li class="mb-2 flex items-center justify-between">
+  <a href="{% url 'thread_detail' t.id %}" class="truncate">{{ t.title }}</a>
+  <button class="text-xs ml-2 px-2 py-1 rounded bg-red-500 text-white delete-thread" data-thread-id="{{ t.id }}">X</button>
+</li>
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const projectId = Number('{{ project.id }}');
+
+  const btn = document.getElementById('newThreadInProject');
+  if (btn) {
+    btn.onclick = async () => {
+      const title = prompt('Título del chat');
+      if (title === null) return;
+      const r = await fetch('/api/thread/create', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ project_id: projectId, title: (title.trim() || 'Nuevo chat') })
+      });
+      const j = await r.json();
+      if (j.ok) location.href = `/thread/${j.thread_id}/`;
+    };
+  }
+
+  const delP = document.getElementById('deleteProject');
+  if (delP) {
+    delP.onclick = async () => {
+      if (!confirm('¿Borrar este proyecto y sus chats?')) return;
+      const r = await fetch('/api/project/delete', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ project_id: projectId })
+      });
+      const j = await r.json();
+      if (j.ok) location.href = '/';
+    };
+  }
+
+  document.querySelectorAll('.delete-thread').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const tid = parseInt(btn.dataset.threadId);
+      if (!confirm('¿Borrar este chat y sus mensajes?')) return;
+      const r = await fetch('/api/thread/delete', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ thread_id: tid })
+      });
+      const j = await r.json();
+      if (j.ok) location.reload();
+    });
+  });
+});
+</script>
+{% endblock %}

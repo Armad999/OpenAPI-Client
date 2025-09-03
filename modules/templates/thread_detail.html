@@ -1,0 +1,138 @@
+{% extends 'base.html' %}
+{% block title %}Chat — {{ thread.title }}{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-3">
+  <div class="flex items-center gap-3">
+    <h1 class="text-xl font-semibold">{{ thread.title }}</h1>
+    {% if thread.project %}
+      <span class="text-xs px-2 py-1 rounded bg-slate-200 text-slate-700">Proyecto: {{ thread.project.name }}</span>
+    {% endif %}
+  </div>
+  <div class="flex gap-2">
+    {% if thread.project %}
+      <a href="{% url 'project_detail' thread.project.id %}" class="text-sm px-3 py-1 rounded bg-slate-700 text-white">Ver proyecto</a>
+    {% endif %}
+    <button id="deleteThread" class="text-sm px-3 py-1 rounded bg-red-600 text-white">Borrar chat</button>
+  </div>
+</div>
+
+<div class="grid grid-cols-12 gap-4">
+  {% if thread.project %}
+
+    <aside class="col-span-3 bg-white rounded-xl shadow p-3">
+      <h3 class="font-semibold mb-2">Archivos del proyecto</h3>
+      <form id="uploadForm" class="flex items-center gap-2 mb-2" enctype="multipart/form-data">
+        <input type="hidden" name="project_id" value="{{ thread.project.id }}" />
+        <input type="file" name="file" class="text-sm" />
+        <button class="text-sm px-2 py-1 rounded bg-slate-700 text-white">Subir</button>
+      </form>
+      <ul id="fileList" class="text-sm space-y-1">
+        {% for f in files %}
+          <li><label class="inline-flex items-center gap-2"><input type="checkbox" class="file-check" value="{{ f.id }}"/> {{ f.name }}</label></li>
+        {% empty %}
+          <li class="text-slate-400">Sin archivos</li>
+        {% endfor %}
+      </ul>
+      <p class="text-xs text-slate-500 mt-2">Selecciona archivos para dar contexto al chat.</p>
+    </aside>
+  {% endif %}
+
+  <main class="{% if thread.project %}col-span-9{% else %}col-span-12{% endif %}">
+    <div id="chat" class="bg-white rounded-xl shadow p-4 h-[70vh] overflow-y-auto">
+      {% for m in messages %}
+        <div class="mb-4">
+          <div class="text-xs text-slate-500">{{ m.role }}</div>
+          <div class="msg">{{ m.content }}</div>
+          {% if m.references %}
+            <div class="text-xs text-slate-500 mt-1">
+              Referencias:
+              <ul class="list-disc ml-6">
+                {% for r in m.references %}
+                  <li><a href="{{ r.url }}" target="_blank" class="underline">{{ r.title|default:r.url }}</a></li>
+                {% endfor %}
+              </ul>
+            </div>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </div>
+
+    <div class="mt-3 flex items-start gap-2">
+      <textarea id="userText" class="border rounded px-3 py-2 flex-1" rows="3" placeholder="Escribe tu mensaje..."></textarea>
+      <div class="flex flex-col gap-2">
+        <label class="text-sm inline-flex items-center gap-2"><input type="checkbox" id="useWeb"/> Búsqueda web</label>
+        <button id="sendBtn" class="px-4 py-2 rounded bg-slate-900 text-white">Enviar</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<input type="hidden" id="threadId" value="{{ thread.id }}" />
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const threadId = parseInt(document.getElementById('threadId').value);
+
+  document.getElementById('sendBtn').onclick = async () => {
+    const text = (document.getElementById('userText').value || '').trim();
+    if (!text) return;
+    const useWeb = document.getElementById('useWeb').checked;
+    const fileIds = Array.from(document.querySelectorAll('.file-check:checked')).map(c => parseInt(c.value));
+
+    const chat = document.getElementById('chat');
+    const bubble = document.createElement('div');
+    bubble.className = 'mb-4';
+    bubble.innerHTML = `<div class="text-xs text-slate-500">assistant</div><div class="msg" id="streaming"></div>`;
+    chat.appendChild(bubble);
+    chat.scrollTop = chat.scrollHeight;
+
+    const resp = await fetch('/api/message/send', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ thread_id: threadId, text, use_web: useWeb, file_ids: fileIds })
+    });
+
+    if (!resp.ok) {
+      alert('Error enviando mensaje: ' + resp.status);
+      return;
+    }
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    const outlet = document.getElementById('streaming');
+
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      outlet.textContent += decoder.decode(value, {stream: true});
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    document.getElementById('userText').value = '';
+  };
+
+  const uploadForm = document.getElementById('uploadForm');
+  if (uploadForm) {
+    uploadForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(uploadForm);
+      const r = await fetch('/api/file/upload', { method:'POST', body: fd });
+      const j = await r.json();
+      if (j.ok) location.reload();
+    };
+  }
+
+  document.getElementById('deleteThread').onclick = async () => {
+    if (!confirm('¿Borrar este chat y todos sus mensajes?')) return;
+    const r = await fetch('/api/thread/delete', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ thread_id: threadId })
+    });
+    const j = await r.json();
+    if (j.ok) location.href = '/';
+  };
+});
+</script>
+{% endblock %}
